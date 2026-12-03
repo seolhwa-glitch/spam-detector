@@ -325,6 +325,12 @@ STANDALONE_SPAM_PATTERNS = [
     # ── 모집/채용 홍보 ──
     r"(모집|채용).{0,15}(합니다|공고|안내|중입니다|중이에요)",
     r"(인재|멤버|팀원|직원)\s*(모집|채용|구합니다|구해요|구함)",
+    # ── 참여 요청 / 인터뷰·리서치 모집 ──
+    r"(참여|응답).{0,15}(요청|부탁|찾고\s*있|모집|구합)",
+    r"(인터뷰|설문|조사|리서치|연구).{0,20}(참여.{0,10}(분|자)|모집|찾고\s*있)",
+    r"(사례금|사례비|답례품|리워드|보상).{0,10}(지급|드|제공)",
+    r"(연락|문의).{0,5}(주시면|주세요|바랍니다|드리겠).{0,20}(설명|안내|상담|상세)",
+    r"관심.{0,10}(있으신|있는).{0,15}(분|자|분들).{0,20}(연락|메일|mail|이메일|DM)",
 ]
 
 # ── 일반 대화 제외 패턴 ──
@@ -471,22 +477,39 @@ def check_spam_llm(text: str) -> dict | None:
         method="POST",
     )
 
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+    for attempt in range(2):  # 최대 2회 시도 (429 시 1회 재시도)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
 
-        raw = data["candidates"][0]["content"]["parts"][0]["text"]
-        raw = re.sub(r"```json\s*|```", "", raw).strip()
-        result = json.loads(raw)
+            raw = data["candidates"][0]["content"]["parts"][0]["text"]
+            raw = re.sub(r"```json\s*|```", "", raw).strip()
+            result = json.loads(raw)
 
-        if "is_spam" in result and "reason" in result:
-            return result
-        print(f"    ⚠️ LLM 응답 형식 오류: {raw[:100]}")
-        return None
+            if "is_spam" in result and "reason" in result:
+                return result
+            print(f"    ⚠️ LLM 응답 형식 오류: {raw[:100]}")
+            return None
 
-    except Exception as e:
-        print(f"    ⚠️ LLM 호출 실패: {e}")
-        return None
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and attempt == 0:
+                print(f"    ⏳ 429 에러, 15초 대기 후 재시도...")
+                time.sleep(15)
+                # 재시도 시 request 객체 재생성 (한번 사용된 건 재사용 불가)
+                req = urllib.request.Request(
+                    url, data=payload,
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                continue
+            print(f"    ⚠️ LLM 호출 실패: {e}")
+            return None
+
+        except Exception as e:
+            print(f"    ⚠️ LLM 호출 실패: {e}")
+            return None
+
+    return None
 
 
 # ═══════════════════════════════════════════════
@@ -744,7 +767,7 @@ def main():
 
         seen[pid] = title_hash
         retries.pop(pid, None)
-        time.sleep(0.5)  # LLM 호출 간 대기
+        time.sleep(4)  # LLM 호출 간 대기 (429 방지)
 
     # ── 저장 ──
     save_data({"seen": seen, "retries": retries})
