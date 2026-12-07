@@ -478,9 +478,10 @@ def check_spam_llm(text: str) -> dict | None:
             return None
 
         except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt == 0:
-                print(f"    ⏳ 429 에러, 15초 대기 후 재시도...")
-                time.sleep(15)
+            if e.code in (429, 503) and attempt == 0:
+                wait = 30 if e.code == 503 else 15
+                print(f"    ⏳ {e.code} 에러, {wait}초 대기 후 재시도...")
+                time.sleep(wait)
                 # 재시도 시 request 객체 재생성 (한번 사용된 건 재사용 불가)
                 req = urllib.request.Request(
                     url, data=payload,
