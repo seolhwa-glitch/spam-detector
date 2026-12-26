@@ -3,6 +3,9 @@ name: 스팸 감지
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -14,15 +17,18 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: 확인한 글 목록 복원
-        uses: actions/cache@v4
-        with:
-          path: seen_posts.json
-          key: seen-posts-v3-${{ github.run_id }}
-          restore-keys: seen-posts-v3-
-
       - name: 스팸 감지 실행
         run: python main.py
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: 확인한 글 목록 저장
+        run: |
+          if [ -f seen_posts.json ]; then
+            git config user.name "spam-bot"
+            git config user.email "spam-bot@users.noreply.github.com"
+            git add seen_posts.json
+            git diff --cached --quiet || git commit -m "update seen_posts"
+            git push
+          fi
