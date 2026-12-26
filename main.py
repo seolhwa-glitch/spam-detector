@@ -294,16 +294,18 @@ STANDALONE_SPAM_PATTERNS = [
     r"(가볍게|간단히|간단하게).{0,15}" + _SPAM_VERB,
     _NUM + r"\s*(명|분).{0,15}신청",
     r"\d+\s*명\s*(만|만요)?\s*$",
+    # 사주 도메인/링크
+    r"(maeumgyeol|magickimm|chatgpt\.site)",
     # 신세한탄 가장형
     r"(연애|결혼|이직|회사|직장|승진|풀리지\s*않는|안\s*풀리는|답답한)"
     r".{0,60}(운대|운때|나만의\s*때|누가\s*들어올지|언제\s*들어올지|인연은\s*있는지|운.{0,3}흐름|운이\s*들어|앞날을\s*[보봐파]|윤세|운새|앞으로.{0,5}흐름)",
     r"(연애|결혼|이직|회사|직장|승진|풀리지\s*않는|안\s*풀리는|답답한)"
     r".{0,60}흐름.{0,20}" + _SPAM_VERB,
     r"(각자만의|나만의|본인만의).{0,30}(운대|운때|흐름|때가).{0,20}(있는|궁금|없)",
-    # ── 설문/설문조사 (단독 키워드로 스팸 확정) ──
-    r"설문조사",
-    r"설문",
-    # ── 설문 폼 URL ──
+    # ── 설문/서베이 스팸 ──
+    r"(설문|서베이|survey).{0,20}(참여|응답|부탁|작성|해주|해 주)",
+    r"(참여|응답).{0,15}(설문|서베이|survey|조사)",
+    r"(설문|서베이|조사).{0,20}(링크|link|forms\.)",
     r"forms\.gle/",
     r"naver\.me/.{3,}",
     r"typeform\.com",
@@ -312,11 +314,8 @@ STANDALONE_SPAM_PATTERNS = [
     # ── 도박/불법 스팸 ──
     r"(카지노|casino|토토|toto|슬롯|slot|바카라|baccarat)",
     r"(대출|대환|월변|일수).{0,10}(가능|상담|신청|문의)",
-    # ── 스팸 도메인/링크 ──
-    r"(maeumgyeol|magickimm|chatgpt\.site)",
-    r"open\.kakao\.com",
-    # ── 연락처 홍보 (전화번호 + 문의/상담) ──
-    r"(문의|상담|연락).{0,10}01[016789][\.\-\s]?\d{3,4}[\.\-\s]?\d{4}",
+    # ── 명시적 홍보 자인 ──
+    r"(홍보|광고).{0,5}(글|입니다|합니다|드립니다|해요|할게요)",
 ]
 
 # ── 일반 대화 제외 패턴 ──
@@ -328,11 +327,8 @@ EXCLUDE_PATTERNS = [
 # ── 외부 링크 패턴 (LLM 2차 판별 대상) ──
 EXTERNAL_LINK_PATTERNS = [
     r"https?://",
-    r"www\.[a-zA-Z0-9\-]+\.[a-zA-Z]{2,}",
-    r"[a-zA-Z0-9\-]+\.(com|net|org|co\.kr|kr|io)\b",
     r"open\.kakao\.com",
     r"bit\.ly/",
-    r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}",
     r"링크.{0,5}(남겨|올려|걸어|첨부|공유)",
 ]
 
@@ -443,6 +439,7 @@ def check_spam_llm(text: str) -> dict | None:
     Gemini LLM으로 스팸 판별.
     성공 시 {"is_spam": bool, "reason": str} 반환.
     실패 시 None 반환.
+    429/503 에러 시 1회 재시도.
     """
     if not GEMINI_API_KEY:
         return None
@@ -463,7 +460,7 @@ def check_spam_llm(text: str) -> dict | None:
         method="POST",
     )
 
-    for attempt in range(2):  # 최대 2회 시도 (429 시 1회 재시도)
+    for attempt in range(2):
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -482,7 +479,6 @@ def check_spam_llm(text: str) -> dict | None:
                 wait = 30 if e.code == 503 else 15
                 print(f"    ⏳ {e.code} 에러, {wait}초 대기 후 재시도...")
                 time.sleep(wait)
-                # 재시도 시 request 객체 재생성 (한번 사용된 건 재사용 불가)
                 req = urllib.request.Request(
                     url, data=payload,
                     headers={"Content-Type": "application/json"},
@@ -754,7 +750,7 @@ def main():
 
         seen[pid] = title_hash
         retries.pop(pid, None)
-        time.sleep(4)  # LLM 호출 간 대기 (429 방지)
+        time.sleep(4)  # LLM 호출 간 대기 (429 RPM 방지)
 
     # ── 저장 ──
     save_data({"seen": seen, "retries": retries})
