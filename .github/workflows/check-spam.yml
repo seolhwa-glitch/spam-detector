@@ -6,6 +6,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: spam-check
+  cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -28,8 +32,8 @@ jobs:
           if [ -f seen_posts.json ]; then
             git config user.name "spam-bot"
             git config user.email "spam-bot@users.noreply.github.com"
+            git pull --rebase origin main || true
             git add seen_posts.json
             git diff --cached --quiet || git commit -m "update seen_posts"
-            git pull --rebase origin main || true
             git push
           fi
